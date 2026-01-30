@@ -28,20 +28,56 @@
 #include <inttypes.h>
 #include <string.h>
 #include <assert.h>
-#include <unistd.h>
 #include <errno.h>
 #include <fcntl.h>
-#include <sys/time.h>
 #include <time.h>
 #include <signal.h>
 #include <limits.h>
 #include <sys/stat.h>
-#include <dirent.h>
 #if defined(_WIN32)
+#ifndef WIN32_LEAN_AND_MEAN
+#define WIN32_LEAN_AND_MEAN
+#endif
+#ifndef _WINSOCKAPI_
+#define _WINSOCKAPI_
+#endif
 #include <windows.h>
 #include <conio.h>
-#include <utime.h>
+#include <sys/utime.h>
+#include <io.h>
+#include <direct.h>
+#if defined(_MSC_VER)
+#include <BaseTsd.h>
+typedef SSIZE_T ssize_t;
+#define popen _popen
+#define pclose _pclose
+#define fdopen _fdopen
+#define fileno _fileno
+#define open _open
+#define close _close
+#define read _read
+#define write _write
+#define isatty _isatty
+#define lseek _lseek
+#define chdir _chdir
+#define mkdir _mkdir
+#define rmdir _rmdir
+#define unlink _unlink
+#define getcwd _getcwd
+#ifndef S_IFIFO
+#define S_IFIFO 0
+#endif
+#ifndef S_IFBLK
+#define S_IFBLK 0
+#endif
+#ifndef S_ISDIR
+#define S_ISDIR(m) (((m) & _S_IFDIR) == _S_IFDIR)
+#endif
+#endif
 #else
+#include <unistd.h>
+#include <sys/time.h>
+#include <dirent.h>
 #include <dlfcn.h>
 #include <termios.h>
 #include <sys/ioctl.h>
@@ -64,8 +100,73 @@ typedef sig_t sighandler_t;
 
 #endif
 
+#if defined(_WIN32)
+struct dirent {
+    char d_name[MAX_PATH];
+};
+
+typedef struct {
+    HANDLE h;
+    WIN32_FIND_DATAA data;
+    int first;
+    struct dirent ent;
+    char pattern[MAX_PATH];
+} DIR;
+
+static DIR *opendir(const char *path)
+{
+    DIR *dir;
+    size_t len;
+
+    if (!path || !*path)
+        path = ".";
+    dir = (DIR *)malloc(sizeof(*dir));
+    if (!dir)
+        return NULL;
+    len = strlen(path);
+    if (len > 0 && (path[len - 1] == '\\' || path[len - 1] == '/')) {
+        snprintf(dir->pattern, sizeof(dir->pattern), "%s*", path);
+    } else {
+        snprintf(dir->pattern, sizeof(dir->pattern), "%s\\*", path);
+    }
+    dir->h = FindFirstFileA(dir->pattern, &dir->data);
+    if (dir->h == INVALID_HANDLE_VALUE) {
+        free(dir);
+        return NULL;
+    }
+    dir->first = 1;
+    return dir;
+}
+
+static struct dirent *readdir(DIR *dir)
+{
+    if (!dir)
+        return NULL;
+    if (dir->first) {
+        dir->first = 0;
+    } else {
+        if (!FindNextFileA(dir->h, &dir->data))
+            return NULL;
+    }
+    strncpy(dir->ent.d_name, dir->data.cFileName, sizeof(dir->ent.d_name) - 1);
+    dir->ent.d_name[sizeof(dir->ent.d_name) - 1] = '\0';
+    return &dir->ent;
+}
+
+static int closedir(DIR *dir)
+{
+    if (!dir)
+        return -1;
+    FindClose(dir->h);
+    free(dir);
+    return 0;
+}
+#endif
+
 /* enable the os.Worker API. It relies on POSIX threads */
+#if !defined(_WIN32)
 #define USE_WORKER
+#endif
 
 #ifdef USE_WORKER
 #include <pthread.h>

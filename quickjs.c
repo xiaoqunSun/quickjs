@@ -28,10 +28,15 @@
 #include <inttypes.h>
 #include <string.h>
 #include <assert.h>
+#if !defined(_WIN32)
 #include <sys/time.h>
+#endif
 #include <time.h>
 #include <fenv.h>
 #include <math.h>
+#if defined(_MSC_VER)
+#include <intrin.h>
+#endif
 #if defined(__APPLE__)
 #include <malloc/malloc.h>
 #elif defined(__linux__) || defined(__GLIBC__)
@@ -49,7 +54,10 @@
 
 #define OPTIMIZE         1
 #define SHORT_OPCODES    1
-#if defined(EMSCRIPTEN)
+#ifdef DIRECT_DISPATCH
+#undef DIRECT_DISPATCH
+#endif
+#if defined(EMSCRIPTEN) || defined(_MSC_VER) || defined(_WIN32)
 #define DIRECT_DISPATCH  0
 #else
 #define DIRECT_DISPATCH  1
@@ -68,11 +76,11 @@
 
 /* define to include Atomics.* operations which depend on the OS
    threads */
-#if !defined(EMSCRIPTEN)
+#if !defined(EMSCRIPTEN) && !defined(_WIN32)
 #define CONFIG_ATOMICS
 #endif
 
-#if !defined(EMSCRIPTEN)
+#if !defined(EMSCRIPTEN) && !defined(_WIN32)
 /* enable stack limitation */
 #define CONFIG_STACK_CHECK
 #endif
@@ -1631,7 +1639,11 @@ static inline BOOL js_check_stack_overflow(JSRuntime *rt, size_t alloca_size)
 /* Note: OS and CPU dependent */
 static inline uintptr_t js_get_stack_pointer(void)
 {
+#if defined(_MSC_VER)
+    return (uintptr_t)_AddressOfReturnAddress();
+#else
     return (uintptr_t)__builtin_frame_address(0);
+#endif
 }
 
 static inline BOOL js_check_stack_overflow(JSRuntime *rt, size_t alloca_size)
@@ -12405,7 +12417,7 @@ static JSValue js_atof(JSContext *ctx, const char *str, const char **pp,
         if (!(flags & ATOD_INT_ONLY) &&
             (atod_type == ATOD_TYPE_FLOAT64) &&
             strstart(p, "Infinity", &p)) {
-            double d = 1.0 / 0.0;
+            double d = HUGE_VAL;
             if (is_neg)
                 d = -d;
             val = JS_NewFloat64(ctx, d);
@@ -22816,7 +22828,7 @@ static int json_parse_number(JSParseState *s, const uint8_t **pp)
     if (!is_digit(*p)) {
         if (s->ext_json) {
             if (strstart((const char *)p, "Infinity", (const char **)&p)) {
-                d = 1.0 / 0.0;
+                d = HUGE_VAL;
                 if (*p_start == '-')
                     d = -d;
                 goto done;
@@ -46268,7 +46280,7 @@ static JSValue js_math_min_max(JSContext *ctx, JSValueConst this_val,
     uint32_t tag;
 
     if (unlikely(argc == 0)) {
-        return __JS_NewFloat64(ctx, is_max ? -1.0 / 0.0 : 1.0 / 0.0);
+        return __JS_NewFloat64(ctx, is_max ? -HUGE_VAL : HUGE_VAL);
     }
 
     tag = JS_VALUE_GET_TAG(argv[0]);
@@ -46383,6 +46395,86 @@ static double js_math_fround(double a)
 {
     return (float)a;
 }
+
+#if defined(_MSC_VER)
+static double js_math_fabs(double a) { return fabs(a); }
+static double js_math_floor(double a) { return floor(a); }
+static double js_math_ceil(double a) { return ceil(a); }
+static double js_math_sqrt(double a) { return sqrt(a); }
+static double js_math_acos(double a) { return acos(a); }
+static double js_math_asin(double a) { return asin(a); }
+static double js_math_atan(double a) { return atan(a); }
+static double js_math_atan2(double a, double b) { return atan2(a, b); }
+static double js_math_cos(double a) { return cos(a); }
+static double js_math_exp(double a) { return exp(a); }
+static double js_math_log(double a) { return log(a); }
+static double js_math_sin(double a) { return sin(a); }
+static double js_math_tan(double a) { return tan(a); }
+static double js_math_trunc(double a) { return trunc(a); }
+static double js_math_cosh(double a) { return cosh(a); }
+static double js_math_sinh(double a) { return sinh(a); }
+static double js_math_tanh(double a) { return tanh(a); }
+static double js_math_acosh(double a) { return acosh(a); }
+static double js_math_asinh(double a) { return asinh(a); }
+static double js_math_atanh(double a) { return atanh(a); }
+static double js_math_expm1(double a) { return expm1(a); }
+static double js_math_log1p(double a) { return log1p(a); }
+static double js_math_log2(double a) { return log2(a); }
+static double js_math_log10(double a) { return log10(a); }
+static double js_math_cbrt(double a) { return cbrt(a); }
+
+#define QJS_MATH_FABS  js_math_fabs
+#define QJS_MATH_FLOOR js_math_floor
+#define QJS_MATH_CEIL  js_math_ceil
+#define QJS_MATH_SQRT  js_math_sqrt
+#define QJS_MATH_ACOS  js_math_acos
+#define QJS_MATH_ASIN  js_math_asin
+#define QJS_MATH_ATAN  js_math_atan
+#define QJS_MATH_ATAN2 js_math_atan2
+#define QJS_MATH_COS   js_math_cos
+#define QJS_MATH_EXP   js_math_exp
+#define QJS_MATH_LOG   js_math_log
+#define QJS_MATH_SIN   js_math_sin
+#define QJS_MATH_TAN   js_math_tan
+#define QJS_MATH_TRUNC js_math_trunc
+#define QJS_MATH_COSH  js_math_cosh
+#define QJS_MATH_SINH  js_math_sinh
+#define QJS_MATH_TANH  js_math_tanh
+#define QJS_MATH_ACOSH js_math_acosh
+#define QJS_MATH_ASINH js_math_asinh
+#define QJS_MATH_ATANH js_math_atanh
+#define QJS_MATH_EXPM1 js_math_expm1
+#define QJS_MATH_LOG1P js_math_log1p
+#define QJS_MATH_LOG2  js_math_log2
+#define QJS_MATH_LOG10 js_math_log10
+#define QJS_MATH_CBRT  js_math_cbrt
+#else
+#define QJS_MATH_FABS  fabs
+#define QJS_MATH_FLOOR floor
+#define QJS_MATH_CEIL  ceil
+#define QJS_MATH_SQRT  sqrt
+#define QJS_MATH_ACOS  acos
+#define QJS_MATH_ASIN  asin
+#define QJS_MATH_ATAN  atan
+#define QJS_MATH_ATAN2 atan2
+#define QJS_MATH_COS   cos
+#define QJS_MATH_EXP   exp
+#define QJS_MATH_LOG   log
+#define QJS_MATH_SIN   sin
+#define QJS_MATH_TAN   tan
+#define QJS_MATH_TRUNC trunc
+#define QJS_MATH_COSH  cosh
+#define QJS_MATH_SINH  sinh
+#define QJS_MATH_TANH  tanh
+#define QJS_MATH_ACOSH acosh
+#define QJS_MATH_ASINH asinh
+#define QJS_MATH_ATANH atanh
+#define QJS_MATH_EXPM1 expm1
+#define QJS_MATH_LOG1P log1p
+#define QJS_MATH_LOG2  log2
+#define QJS_MATH_LOG10 log10
+#define QJS_MATH_CBRT  cbrt
+#endif
 
 static JSValue js_math_imul(JSContext *ctx, JSValueConst this_val,
                             int argc, JSValueConst *argv)
@@ -46705,36 +46797,36 @@ static JSValue js_math_random(JSContext *ctx, JSValueConst this_val,
 static const JSCFunctionListEntry js_math_funcs[] = {
     JS_CFUNC_MAGIC_DEF("min", 2, js_math_min_max, 0 ),
     JS_CFUNC_MAGIC_DEF("max", 2, js_math_min_max, 1 ),
-    JS_CFUNC_SPECIAL_DEF("abs", 1, f_f, fabs ),
-    JS_CFUNC_SPECIAL_DEF("floor", 1, f_f, floor ),
-    JS_CFUNC_SPECIAL_DEF("ceil", 1, f_f, ceil ),
+    JS_CFUNC_SPECIAL_DEF("abs", 1, f_f, QJS_MATH_FABS ),
+    JS_CFUNC_SPECIAL_DEF("floor", 1, f_f, QJS_MATH_FLOOR ),
+    JS_CFUNC_SPECIAL_DEF("ceil", 1, f_f, QJS_MATH_CEIL ),
     JS_CFUNC_SPECIAL_DEF("round", 1, f_f, js_math_round ),
-    JS_CFUNC_SPECIAL_DEF("sqrt", 1, f_f, sqrt ),
+    JS_CFUNC_SPECIAL_DEF("sqrt", 1, f_f, QJS_MATH_SQRT ),
 
-    JS_CFUNC_SPECIAL_DEF("acos", 1, f_f, acos ),
-    JS_CFUNC_SPECIAL_DEF("asin", 1, f_f, asin ),
-    JS_CFUNC_SPECIAL_DEF("atan", 1, f_f, atan ),
-    JS_CFUNC_SPECIAL_DEF("atan2", 2, f_f_f, atan2 ),
-    JS_CFUNC_SPECIAL_DEF("cos", 1, f_f, cos ),
-    JS_CFUNC_SPECIAL_DEF("exp", 1, f_f, exp ),
-    JS_CFUNC_SPECIAL_DEF("log", 1, f_f, log ),
+    JS_CFUNC_SPECIAL_DEF("acos", 1, f_f, QJS_MATH_ACOS ),
+    JS_CFUNC_SPECIAL_DEF("asin", 1, f_f, QJS_MATH_ASIN ),
+    JS_CFUNC_SPECIAL_DEF("atan", 1, f_f, QJS_MATH_ATAN ),
+    JS_CFUNC_SPECIAL_DEF("atan2", 2, f_f_f, QJS_MATH_ATAN2 ),
+    JS_CFUNC_SPECIAL_DEF("cos", 1, f_f, QJS_MATH_COS ),
+    JS_CFUNC_SPECIAL_DEF("exp", 1, f_f, QJS_MATH_EXP ),
+    JS_CFUNC_SPECIAL_DEF("log", 1, f_f, QJS_MATH_LOG ),
     JS_CFUNC_SPECIAL_DEF("pow", 2, f_f_f, js_pow ),
-    JS_CFUNC_SPECIAL_DEF("sin", 1, f_f, sin ),
-    JS_CFUNC_SPECIAL_DEF("tan", 1, f_f, tan ),
+    JS_CFUNC_SPECIAL_DEF("sin", 1, f_f, QJS_MATH_SIN ),
+    JS_CFUNC_SPECIAL_DEF("tan", 1, f_f, QJS_MATH_TAN ),
     /* ES6 */
-    JS_CFUNC_SPECIAL_DEF("trunc", 1, f_f, trunc ),
+    JS_CFUNC_SPECIAL_DEF("trunc", 1, f_f, QJS_MATH_TRUNC ),
     JS_CFUNC_SPECIAL_DEF("sign", 1, f_f, js_math_sign ),
-    JS_CFUNC_SPECIAL_DEF("cosh", 1, f_f, cosh ),
-    JS_CFUNC_SPECIAL_DEF("sinh", 1, f_f, sinh ),
-    JS_CFUNC_SPECIAL_DEF("tanh", 1, f_f, tanh ),
-    JS_CFUNC_SPECIAL_DEF("acosh", 1, f_f, acosh ),
-    JS_CFUNC_SPECIAL_DEF("asinh", 1, f_f, asinh ),
-    JS_CFUNC_SPECIAL_DEF("atanh", 1, f_f, atanh ),
-    JS_CFUNC_SPECIAL_DEF("expm1", 1, f_f, expm1 ),
-    JS_CFUNC_SPECIAL_DEF("log1p", 1, f_f, log1p ),
-    JS_CFUNC_SPECIAL_DEF("log2", 1, f_f, log2 ),
-    JS_CFUNC_SPECIAL_DEF("log10", 1, f_f, log10 ),
-    JS_CFUNC_SPECIAL_DEF("cbrt", 1, f_f, cbrt ),
+    JS_CFUNC_SPECIAL_DEF("cosh", 1, f_f, QJS_MATH_COSH ),
+    JS_CFUNC_SPECIAL_DEF("sinh", 1, f_f, QJS_MATH_SINH ),
+    JS_CFUNC_SPECIAL_DEF("tanh", 1, f_f, QJS_MATH_TANH ),
+    JS_CFUNC_SPECIAL_DEF("acosh", 1, f_f, QJS_MATH_ACOSH ),
+    JS_CFUNC_SPECIAL_DEF("asinh", 1, f_f, QJS_MATH_ASINH ),
+    JS_CFUNC_SPECIAL_DEF("atanh", 1, f_f, QJS_MATH_ATANH ),
+    JS_CFUNC_SPECIAL_DEF("expm1", 1, f_f, QJS_MATH_EXPM1 ),
+    JS_CFUNC_SPECIAL_DEF("log1p", 1, f_f, QJS_MATH_LOG1P ),
+    JS_CFUNC_SPECIAL_DEF("log2", 1, f_f, QJS_MATH_LOG2 ),
+    JS_CFUNC_SPECIAL_DEF("log10", 1, f_f, QJS_MATH_LOG10 ),
+    JS_CFUNC_SPECIAL_DEF("cbrt", 1, f_f, QJS_MATH_CBRT ),
     JS_CFUNC_DEF("hypot", 2, js_math_hypot ),
     JS_CFUNC_DEF("random", 0, js_math_random ),
     JS_CFUNC_SPECIAL_DEF("f16round", 1, f_f, js_math_f16round ),
@@ -53970,7 +54062,7 @@ static const JSCFunctionListEntry js_global_funcs[] = {
     JS_CFUNC_MAGIC_DEF("encodeURIComponent", 1, js_global_encodeURI, 1 ),
     JS_CFUNC_DEF("escape", 1, js_global_escape ),
     JS_CFUNC_DEF("unescape", 1, js_global_unescape ),
-    JS_PROP_DOUBLE_DEF("Infinity", 1.0 / 0.0, 0 ),
+    JS_PROP_DOUBLE_DEF("Infinity", HUGE_VAL, 0 ),
     JS_PROP_DOUBLE_DEF("NaN", NAN, 0 ),
     JS_PROP_UNDEFINED_DEF("undefined", 0 ),
     JS_PROP_STRING_DEF("[Symbol.toStringTag]", "global", JS_PROP_CONFIGURABLE ),

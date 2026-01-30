@@ -29,11 +29,35 @@
 #include <string.h>
 #include <inttypes.h>
 
+#if defined(_WIN32)
+#ifndef _TIMEVAL_DEFINED
+#define _TIMEVAL_DEFINED
+struct timeval {
+    long tv_sec;
+    long tv_usec;
+};
+#endif
+int gettimeofday(struct timeval *tv, void *tz);
+#endif
+
+#if defined(_MSC_VER)
+#include <intrin.h>
+#define likely(x)       (x)
+#define unlikely(x)     (x)
+#define force_inline __forceinline
+#define no_inline __declspec(noinline)
+#define __maybe_unused
+#ifndef __attribute__
+#define __attribute__(x)
+#define __attribute(x)
+#endif
+#else
 #define likely(x)       __builtin_expect(!!(x), 1)
 #define unlikely(x)     __builtin_expect(!!(x), 0)
 #define force_inline inline __attribute__((always_inline))
 #define no_inline __attribute__((noinline))
 #define __maybe_unused __attribute__((unused))
+#endif
 
 #define xglue(x, y) x ## y
 #define glue(x, y) xglue(x, y)
@@ -128,27 +152,90 @@ static inline int64_t min_int64(int64_t a, int64_t b)
 /* WARNING: undefined if a = 0 */
 static inline int clz32(unsigned int a)
 {
+#if defined(_MSC_VER)
+    unsigned long idx;
+    _BitScanReverse(&idx, a);
+    return 31 - (int)idx;
+#else
     return __builtin_clz(a);
+#endif
 }
 
 /* WARNING: undefined if a = 0 */
 static inline int clz64(uint64_t a)
 {
+#if defined(_MSC_VER)
+    unsigned long idx;
+#if defined(_M_X64)
+    _BitScanReverse64(&idx, a);
+    return 63 - (int)idx;
+#else
+    uint32_t hi = (uint32_t)(a >> 32);
+    if (hi) {
+        _BitScanReverse(&idx, hi);
+        return 31 - (int)idx;
+    } else {
+        uint32_t lo = (uint32_t)a;
+        _BitScanReverse(&idx, lo);
+        return 63 - (int)idx;
+    }
+#endif
+#else
     return __builtin_clzll(a);
+#endif
 }
 
 /* WARNING: undefined if a = 0 */
 static inline int ctz32(unsigned int a)
 {
+#if defined(_MSC_VER)
+    unsigned long idx;
+    _BitScanForward(&idx, a);
+    return (int)idx;
+#else
     return __builtin_ctz(a);
+#endif
 }
 
 /* WARNING: undefined if a = 0 */
 static inline int ctz64(uint64_t a)
 {
+#if defined(_MSC_VER)
+    unsigned long idx;
+#if defined(_M_X64)
+    _BitScanForward64(&idx, a);
+    return (int)idx;
+#else
+    uint32_t lo = (uint32_t)a;
+    if (lo) {
+        _BitScanForward(&idx, lo);
+        return (int)idx;
+    } else {
+        uint32_t hi = (uint32_t)(a >> 32);
+        _BitScanForward(&idx, hi);
+        return 32 + (int)idx;
+    }
+#endif
+#else
     return __builtin_ctzll(a);
+#endif
 }
 
+#if defined(_MSC_VER)
+#pragma pack(push, 1)
+struct packed_u64 {
+    uint64_t v;
+};
+
+struct packed_u32 {
+    uint32_t v;
+};
+
+struct packed_u16 {
+    uint16_t v;
+};
+#pragma pack(pop)
+#else
 struct __attribute__((packed)) packed_u64 {
     uint64_t v;
 };
@@ -160,6 +247,7 @@ struct __attribute__((packed)) packed_u32 {
 struct __attribute__((packed)) packed_u16 {
     uint16_t v;
 };
+#endif
 
 static inline uint64_t get_u64(const uint8_t *tab)
 {

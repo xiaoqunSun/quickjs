@@ -27,7 +27,21 @@
 #include <stdarg.h>
 #include <string.h>
 
+#if defined(_WIN32)
+#ifndef WIN32_LEAN_AND_MEAN
+#define WIN32_LEAN_AND_MEAN
+#endif
+#ifndef _WINSOCKAPI_
+#define _WINSOCKAPI_
+#endif
+#include <windows.h>
+#endif
+
 #include "cutils.h"
+
+#if defined(_WIN32)
+#include <windows.h>
+#endif
 
 void pstrcpy(char *buf, int buf_size, const char *str)
 {
@@ -78,6 +92,25 @@ int has_suffix(const char *str, const char *suffix)
     size_t slen = strlen(suffix);
     return (len >= slen && !memcmp(str + len - slen, suffix, slen));
 }
+
+#if defined(_WIN32)
+int gettimeofday(struct timeval *tv, void *tz)
+{
+    FILETIME ft;
+    ULARGE_INTEGER uli;
+    uint64_t time;
+
+    (void)tz;
+    GetSystemTimeAsFileTime(&ft);
+    uli.LowPart = ft.dwLowDateTime;
+    uli.HighPart = ft.dwHighDateTime;
+    /* FILETIME is 100-ns intervals since 1601-01-01 */
+    time = (uint64_t)uli.QuadPart - 116444736000000000ULL;
+    tv->tv_sec = (long)(time / 10000000ULL);
+    tv->tv_usec = (long)((time % 10000000ULL) / 10);
+    return 0;
+}
+#endif
 
 /* Dynamic buffer package */
 
